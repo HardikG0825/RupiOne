@@ -1,1 +1,1 @@
-print("PRATHAM")
+print("pratham")
