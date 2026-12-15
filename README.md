@@ -1,2 +1,3 @@
-# StudentOS
-Student OS: a Python and Streamlit productivity dashboard for students, with an assignment manager, smart scheduler, notes, calendar, study timer and analytics, backed by SQLite.
+#RupiOne
+RupiOne is a smart expense tracker built with Python, Streamlit and SQLite. Track spending, import bank CSVs, split shared costs, and predict month-end budget.
+
