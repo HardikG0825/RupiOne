@@ -40,3 +40,49 @@ pip install -r requirements.txt
 ## Run
 
 streamlit run apps/app.py
+
+## CSV Import
+
+Upload a bank statement CSV in the Import tab. Each expense row is categorized automatically and saved. Rows already in the database are skipped.
+
+### Supported CSV format
+
+Columns (the header names are case-insensitive):
+
+| Column | Required | Notes |
+|---|---|---|
+| Date | Yes | Day first, for example `15-01-2025` |
+| Description | Yes | Used to guess the category |
+| Debit | Yes | Money spent. If empty, the row is treated as a credit and skipped |
+| Credit | No | Ignored |
+| Balance | No | Ignored |
+
+Example:
+
+    Date,Description,Debit,Credit,Balance
+    15-01-2025,UPI-SWIGGY-9876,250,,9750
+
+### Import report
+
+After each import you see:
+
+- **added**: new expenses saved
+- **duplicates**: rows already in the database (same date, amount and description)
+- **skipped_credits**: rows with no debit amount (money received)
+- **errors**: rows that could not be read (bad date, negative amount, missing column), each with its row number
+
+### How categories work
+
+The description is converted to lowercase and checked against a keyword dictionary (`RULES` in `importer.py`). The first keyword found decides the category: Food, Transport, Shopping, Bills, Entertainment, Health or Education. If nothing matches, the category is Other.
+
+### Adding a keyword
+
+Open `importer.py`, find `RULES`, and add one line with the merchant word and its category, for example:
+
+    "rapido": "Transport",
+
+Use the merchant's name (`rapido`), not a full bank description. Be careful with very short keywords, because they can match inside other words.
+
+### Known limitation
+
+Only one bank format is supported (the columns listed above). A statement with a different layout must be converted first.
