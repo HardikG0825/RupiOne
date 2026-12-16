@@ -1,32 +1,42 @@
+
 # Smart Expense Tracker
 
-A team project for recording expenses, importing bank statements, analysing monthly spending, and splitting shared costs.
+A team project for recording expenses, importing bank statements and tracking spending.
 
 ## Features
 
-- Add an expense with date, amount, category, and description
-- Import a CSV bank statement (coming on Day 2)
-- View spending analytics and budget predictions (coming on Day 3)
-- Split shared expenses (coming on Day 3)
+- Add expenses with date, amount and category.
+- View expense history.
+- Filter expenses by month.
+- Delete expenses using their ID.
+- Import bank statements through CSV.
+- Automatically categorize transactions.
+- Detect duplicate transactions.
+- Skip credit transactions.
+- View spending analytics (Day 3).
+- Split shared expenses (Day 3).
 
-## Setup
+## CSV Format
 
-```powershell
-python -m venv .venv
-.\.venv\Scripts\Activate.ps1
+Required columns:
+
+| Column | Description |
+|---|---|
+| Date | DD-MM-YYYY |
+| Description | Transaction details |
+| Debit | Expense amount |
+
+## Project Structure
+
+- apps/app.py - Streamlit dashboard
+- db.py - SQLite database
+- importer.py - CSV importer and categorizer
+- requirements.txt - Dependencies
+
+## Installation
+
 pip install -r requirements.txt
-```
 
 ## Run
 
-```powershell
-streamlit run app.py
-```
-
-## Project files
-
-- `app.py` - Streamlit user interface
-- `db.py` - database functions supplied by the database teammate
-- `importer.py` - CSV import functions
-- `analytics.py` - reports and charts
-- `splitter.py` - shared-expense calculations
+streamlit run apps/app.py
