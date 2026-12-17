@@ -1,3 +1,5 @@
+import db
+
 def compute_balances(entries, participants):
 
     if len(participants) < 2:
@@ -18,6 +20,16 @@ def compute_balances(entries, participants):
         p: round(paid[p] - share, 2)
         for p in participants
     }
+def get_balances_from_db(participants):
+    df = db.get_shared()
+
+    entries = [
+        (row["paid_by"], float(row["amount"]))
+        for _, row in df.iterrows()
+    ]
+
+    return compute_balances(entries, participants)
+
 entries=[("A",900),("B",300)]
 participants=["A","B","C"]
 balances = compute_balances(entries, participants)
@@ -54,5 +66,16 @@ def settle(balances):
 
     return result
 
+def settlements_text(settlements):
+    messages = []
+
+    for debtor, creditor, amount in settlements:
+        messages.append(
+            f"{debtor} pays {creditor} Rs {amount:.2f}"
+        )
+
+    return messages
+
 settlements = settle(balances)
 print(settlements)
+print(settlements_text(settlements))
