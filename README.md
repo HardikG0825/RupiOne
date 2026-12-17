@@ -73,15 +73,15 @@ After each import you see:
 
 ### How categories work
 
-The description is converted to lowercase and checked against a keyword dictionary (`RULES` in `importer.py`). The first keyword found decides the category: Food, Transport, Shopping, Bills, Entertainment, Health or Education. If nothing matches, the category is Other.
+The description is converted to lowercase and checked against a keyword dictionary (`KEYWORDS` in `importer.py`). The first keyword found decides the category: Food, Transport, Shopping, Bills, Entertainment, Health or Education. If nothing matches, the category is Other.
 
 ### Adding a keyword
 
-Open `importer.py`, find `RULES`, and add one line with the merchant word and its category, for example:
+Open `importer.py`, find `KEYWORDS`, and add the merchant word to its category's list, for example:
 
-    "rapido": "Transport",
+    "Transport": ["uber", "ola", "rapido"],
 
-Use the merchant's name (`rapido`), not a full bank description. Be careful with very short keywords, because they can match inside other words.
+Use the merchant's name (`rapido`), not a full bank description. Keywords match whole words only, so `ola` does not match `cola`.
 
 ### Known limitation
 

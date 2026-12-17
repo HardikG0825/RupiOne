@@ -38,7 +38,7 @@ def import_csv(file):
     try:
         df = pd.read_csv(file)
     except Exception as e:
-        summary["errors"].append(f"Could not read file: {e}")
+        summary["errors"].append("Could not read file. Please upload a bank statement CSV.")
         return summary
 
     df.columns = [c.strip().lower() for c in df.columns]
