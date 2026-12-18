@@ -1,15 +1,13 @@
 """Unit tests for db.py. Uses a temporary database, so real data is safe."""
 
-"""Unit tests for db.py. Uses a temporary database, so real data is safe."""
-
 import os
-import sys
 import tempfile
 import unittest
 
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-
 import db
+
+ANITA = "anita"
+RAHUL = "rahul"
 
 
 class TestDB(unittest.TestCase):
@@ -17,13 +15,19 @@ class TestDB(unittest.TestCase):
         fd, self.path = tempfile.mkstemp(suffix=".db")
         os.close(fd)
         self.old_file = db.DB_FILE
+        self.old_iterations = db._HASH_ITERATIONS
+        db.configure(None)
         db.DB_FILE = self.path
+        db._HASH_ITERATIONS = 1000  # fast hashing for tests only
         db.init_db()
 
     def tearDown(self):
+        db.get_engine().dispose()
         db.DB_FILE = self.old_file
+        db._HASH_ITERATIONS = self.old_iterations
         os.remove(self.path)
 
+    # ---- expenses ------------------------------------------------------
     def test_add_and_read(self):
         new_id = db.add_expense("2025-01-15", 250, "Food", "Lunch")
         self.assertIsNotNone(new_id)
@@ -78,6 +82,10 @@ class TestDB(unittest.TestCase):
         self.assertIsNotNone(db.add_expense("2025-01-15", 50, "Food", text))
         self.assertEqual(db.get_expenses().iloc[0]["description"], text)
 
+    def test_long_description_rejected(self):
+        with self.assertRaises(ValueError):
+            db.add_expense("2025-01-15", 50, "Food", "x" * 300)
+
     def test_shared(self):
         self.assertIsNotNone(db.add_shared("2025-01-20", "Groceries", 800, "Hardik"))
         self.assertIsNone(db.add_shared("2025-01-20", "Groceries", 800, "Hardik"))
@@ -89,6 +97,93 @@ class TestDB(unittest.TestCase):
         db.add_expense("2025-01-15", 100, "Food", "A")
         text = db.export_csv(db.get_expenses())
         self.assertTrue(text.startswith("id,date,amount,category"))
+
+    # ---- per-user data -------------------------------------------------
+    def test_users_only_see_their_own_expenses(self):
+        db.add_expense("2025-01-15", 100, "Food", "A", user=ANITA)
+        db.add_expense("2025-01-16", 200, "Food", "B", user=RAHUL)
+        self.assertEqual(list(db.get_expenses(user=ANITA)["description"]), ["A"])
+        self.assertEqual(list(db.get_expenses(user=RAHUL)["description"]), ["B"])
+        self.assertTrue(db.get_expenses().empty)
+
+    def test_same_expense_allowed_for_two_users(self):
+        self.assertIsNotNone(db.add_expense("2025-01-15", 100, "Food", "A", user=ANITA))
+        self.assertIsNotNone(db.add_expense("2025-01-15", 100, "Food", "A", user=RAHUL))
+        self.assertIsNone(db.add_expense("2025-01-15", 100, "Food", "A", user=ANITA))
+
+    def test_user_cannot_change_or_delete_another_users_rows(self):
+        new_id = db.add_expense("2025-01-15", 100, "Food", "A", user=ANITA)
+        self.assertFalse(db.update_expense(new_id, user=RAHUL, amount=999))
+        self.assertFalse(db.delete_expense(new_id, user=RAHUL))
+        self.assertEqual(db.get_expenses(user=ANITA).iloc[0]["amount"], 100)
+
+    def test_shared_expenses_are_per_user(self):
+        db.add_shared("2025-01-20", "Gas", 800, "Anita", user=ANITA)
+        self.assertEqual(len(db.get_shared(user=ANITA)), 1)
+        self.assertTrue(db.get_shared(user=RAHUL).empty)
+
+    def test_clear_all_only_clears_one_user(self):
+        db.add_expense("2025-01-15", 100, "Food", "A", user=ANITA)
+        db.add_expense("2025-01-15", 100, "Food", "A", user=RAHUL)
+        db.add_shared("2025-01-20", "Gas", 800, "Anita", user=ANITA)
+        self.assertEqual(db.clear_all(user=ANITA), 1)
+        self.assertTrue(db.get_expenses(user=ANITA).empty)
+        self.assertTrue(db.get_shared(user=ANITA).empty)
+        self.assertEqual(len(db.get_expenses(user=RAHUL)), 1)
+
+    def test_empty_user_is_rejected(self):
+        with self.assertRaises(ValueError):
+            db.get_expenses(user="  ")
+
+    # ---- accounts ------------------------------------------------------
+    def test_create_account_and_login(self):
+        self.assertEqual(db.create_user("Anita", "secret123", "Anita S"), "anita")
+        account = db.authenticate("ANITA", "secret123")
+        self.assertEqual(account, {"username": "anita", "display_name": "Anita S"})
+
+    def test_wrong_password_and_unknown_user(self):
+        db.create_user("anita", "secret123")
+        self.assertIsNone(db.authenticate("anita", "wrong-pass"))
+        self.assertIsNone(db.authenticate("nobody", "secret123"))
+
+    def test_duplicate_and_invalid_usernames_rejected(self):
+        db.create_user("anita", "secret123")
+        for name in ["anita", "ANITA", "ab", "bad name", "local", ""]:
+            with self.assertRaises(ValueError):
+                db.create_user(name, "secret123")
+
+    def test_short_password_rejected(self):
+        with self.assertRaises(ValueError):
+            db.create_user("anita", "short")
+
+    def test_password_is_not_stored_in_plain_text(self):
+        db.create_user("anita", "secret123")
+        with db.get_engine().connect() as conn:
+            stored = conn.execute(db.sa.select(db.users.c.password_hash)).scalar_one()
+        self.assertNotIn("secret123", stored)
+        self.assertTrue(stored.startswith("pbkdf2_sha256$"))
+
+    def test_account_locks_after_too_many_wrong_passwords(self):
+        db.create_user("anita", "secret123")
+        for _ in range(db.MAX_ATTEMPTS):
+            self.assertIsNone(db.authenticate("anita", "wrong-pass"))
+        with self.assertRaises(ValueError):
+            db.authenticate("anita", "secret123")  # even the right password is refused
+
+    def test_change_password(self):
+        db.create_user("anita", "secret123")
+        with self.assertRaises(ValueError):
+            db.change_password("anita", "wrong-pass", "newsecret1")
+        db.change_password("anita", "secret123", "newsecret1")
+        self.assertIsNone(db.authenticate("anita", "secret123"))
+        self.assertIsNotNone(db.authenticate("anita", "newsecret1"))
+
+    def test_data_survives_a_new_connection(self):
+        db.create_user("anita", "secret123")
+        db.add_expense("2025-01-15", 100, "Food", "A", user="anita")
+        db.get_engine().dispose()  # like a restart of the app process
+        self.assertIsNotNone(db.authenticate("anita", "secret123"))
+        self.assertEqual(len(db.get_expenses(user="anita")), 1)
 
 
 if __name__ == "__main__":
