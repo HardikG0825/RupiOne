@@ -20,7 +20,7 @@ KEYWORDS = {
     "Education": ["udemy", "stationery", "xerox", "college", "books",
                   "coursera"],
 }
-
+CATEGORIES = list(KEYWORDS.keys())n=["Other"]
 
 def categorize(description):
     """Return the category for a description, or 'Other'."""

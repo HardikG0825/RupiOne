@@ -150,7 +150,7 @@ budget = st.sidebar.number_input("Monthly budget (₹)", min_value=0.0,
                                  value=30000.0, step=1000.0)
 limits = {}
 with st.sidebar.expander("Category limits (optional)"):
-    for cat in importer.CATEGORIES:
+    for cat in importer.KEYWORDS:
         value = st.number_input(f"{cat} limit (₹)", min_value=0.0, value=0.0,
                                 step=500.0, key=f"limit_{cat}")
         if value > 0:
