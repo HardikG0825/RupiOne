@@ -1,35 +1,86 @@
+import os
+import sys
+import tempfile
 import unittest
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
 import db
 from importer import categorize
-from splitter import compute_balances, settle
+from splitter import (
+    compute_balances,
+    get_balances_from_db,
+    settle,
+    settlements_text,
+)
 
 
 class TestSplitter(unittest.TestCase):
-
     def test_balances_sum_to_zero(self):
         entries = [("A", 900), ("B", 300)]
         participants = ["A", "B", "C"]
-
         balances = compute_balances(entries, participants)
-
         self.assertAlmostEqual(sum(balances.values()), 0, places=2)
 
     def test_abc_example(self):
         entries = [("A", 900), ("B", 300)]
         participants = ["A", "B", "C"]
-
         balances = compute_balances(entries, participants)
         result = settle(balances)
+        self.assertEqual(result, [("C", "A", 400.0), ("B", "A", 100.0)])
+        self.assertEqual(
+            settlements_text(result),
+            ["C pays A Rs 400.00", "B pays A Rs 100.00"],
+        )
 
-        expected = [
-            ("C", "A", 400.0),
-            ("B", "A", 100.0)
-        ]
+    def test_one_person_paid_everything(self):
+        balances = compute_balances([("A", 1200)], ["A", "B", "C", "D"])
+        self.assertEqual(balances, {"A": 900.0, "B": -300.0, "C": -300.0, "D": -300.0})
+        transfers = settle(balances)
+        self.assertEqual(len(transfers), 3)
+        self.assertEqual(sum(amt for _, _, amt in transfers), 900.0)
 
-        self.assertEqual(result, expected)
+    def test_equal_payments_need_no_transfers(self):
+        balances = compute_balances([("A", 500), ("B", 500)], ["A", "B"])
+        self.assertEqual(balances, {"A": 0.0, "B": 0.0})
+        self.assertEqual(settle(balances), [])
+
+    def test_rounding_three_way_split(self):
+        balances = compute_balances([("A", 100)], ["A", "B", "C"])
+        self.assertLessEqual(abs(round(sum(balances.values()), 2)), 0.01)
+        transfers = settle(balances)
+        self.assertTrue(all(amt >= 0.01 for _, _, amt in transfers))
+
+    def test_invalid_participants_and_payer_raise(self):
+        with self.assertRaises(ValueError):
+            compute_balances([("A", 100)], ["A"])
+        with self.assertRaises(ValueError):
+            compute_balances([("A", 100)], ["A", "A"])
+        with self.assertRaises(ValueError):
+            compute_balances([("Z", 100)], ["A", "B"])
+        with self.assertRaises(ValueError):
+            compute_balances([("A", -50)], ["A", "B"])
+
+    def test_get_balances_from_db_user_isolation(self):
+        fd, path = tempfile.mkstemp(suffix=".db")
+        os.close(fd)
+        old_file = db.DB_FILE
+        try:
+            db.DB_FILE = path
+            db.init_db()
+            db.add_shared("2025-01-10", "Wifi", 600, "A", user="anita")
+            db.add_shared("2025-01-10", "Gas", 900, "B", user="rahul")
+            bal_anita = get_balances_from_db(["A", "B"], user="anita")
+            bal_rahul = get_balances_from_db(["A", "B"], user="rahul")
+            self.assertEqual(bal_anita, {"A": 300.0, "B": -300.0})
+            self.assertEqual(bal_rahul, {"A": -450.0, "B": 450.0})
+        finally:
+            db.DB_FILE = old_file
+            if os.path.exists(path):
+                os.remove(path)
+
 
 class TestValidation(unittest.TestCase):
-
     def test_negative_amount(self):
         with self.assertRaises(ValueError):
             db.validate_expense(-50, "Food", "2025-01-15")
@@ -48,7 +99,6 @@ class TestValidation(unittest.TestCase):
 
 
 class TestCategorizer(unittest.TestCase):
-
     def test_swiggy(self):
         self.assertEqual(categorize("UPI-SWIGGY-123"), "Food")
 
@@ -61,4 +111,3 @@ class TestCategorizer(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
-    

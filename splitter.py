@@ -1,49 +1,60 @@
+"""Equal expense splitter and minimal settlement calculator."""
+
 import db
 
-def compute_balances(entries, participants):
 
-    if len(participants) < 2:
+def _clean_participants(participants):
+    """Validate and normalize participant names."""
+    if participants is None:
+        raise ValueError("Participants cannot be None")
+    cleaned = [str(p).strip() for p in participants if str(p).strip()]
+    if len(cleaned) != len(set(cleaned)):
+        raise ValueError("Duplicate participant names are not allowed")
+    if len(cleaned) < 2:
         raise ValueError("Need at least 2 participants")
+    return cleaned
 
-    paid = {p: 0.0 for p in participants}
+
+def compute_balances(entries, participants):
+    """Compute net balances (positive = is owed, negative = owes)."""
+    people = _clean_participants(participants)
+    paid = {p: 0.0 for p in people}
 
     for who, amt in entries:
+        payer = str(who).strip()
+        try:
+            amount = float(amt)
+        except (TypeError, ValueError):
+            raise ValueError(f"Invalid shared expense amount: {amt}")
+        if amount != amount or amount in (float("inf"), float("-inf")) or amount <= 0:
+            raise ValueError(f"Invalid shared expense amount: {amt}")
+        if payer not in paid:
+            raise ValueError(f"Invalid shared expense: '{payer}' is not in participants")
+        paid[payer] += amount
 
-        if who not in paid or amt <= 0:
-            raise ValueError("Invalid shared expense")
+    share = sum(paid.values()) / len(people)
+    return {p: round(paid[p] - share, 2) for p in people}
 
-        paid[who] += amt
 
-    share = sum(paid.values()) / len(participants)
-
-    return {
-        p: round(paid[p] - share, 2)
-        for p in participants
-    }
-def get_balances_from_db(participants):
-    df = db.get_shared()
-
+def get_balances_from_db(participants, user=None):
+    """Load shared expenses from database and compute balances."""
+    df = db.get_shared(user=user)
     entries = [
         (row["paid_by"], float(row["amount"]))
         for _, row in df.iterrows()
     ]
-
     return compute_balances(entries, participants)
 
-entries=[("A",900),("B",300)]
-participants=["A","B","C"]
-balances = compute_balances(entries, participants)
-print(balances)
 
 def settle(balances):
+    """Return minimal list of (payer, receiver, amount) transfers."""
     cred = sorted(
         [[p, b] for p, b in balances.items() if b > 0.005],
-        key=lambda x: -x[1]
+        key=lambda x: -x[1],
     )
-
     debt = sorted(
         [[p, -b] for p, b in balances.items() if b < -0.005],
-        key=lambda x: -x[1]
+        key=lambda x: -x[1],
     )
 
     result = []
@@ -52,30 +63,31 @@ def settle(balances):
 
     while i < len(debt) and j < len(cred):
         pay = round(min(debt[i][1], cred[j][1]), 2)
-
-        result.append((debt[i][0], cred[j][0], pay))
-
+        if pay >= 0.01:
+            result.append((debt[i][0], cred[j][0], pay))
         debt[i][1] -= pay
         cred[j][1] -= pay
-
         if debt[i][1] < 0.005:
             i += 1
-
         if cred[j][1] < 0.005:
             j += 1
 
     return result
 
+
 def settlements_text(settlements):
-    messages = []
+    """Format settlements as human-readable lines."""
+    return [
+        f"{debtor} pays {creditor} Rs {amount:.2f}"
+        for debtor, creditor, amount in settlements
+    ]
 
-    for debtor, creditor, amount in settlements:
-        messages.append(
-            f"{debtor} pays {creditor} Rs {amount:.2f}"
-        )
 
-    return messages
-
-settlements = settle(balances)
-print(settlements)
-print(settlements_text(settlements))
+if __name__ == "__main__":
+    demo_entries = [("A", 900), ("B", 300)]
+    demo_people = ["A", "B", "C"]
+    demo_balances = compute_balances(demo_entries, demo_people)
+    print("Balances:", demo_balances)
+    demo_settlements = settle(demo_balances)
+    print("Settlements:", demo_settlements)
+    print("Text:", settlements_text(demo_settlements))

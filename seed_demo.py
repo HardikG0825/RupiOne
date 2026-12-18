@@ -1,16 +1,14 @@
-"""Load demo data into RupiOne: 49 expenses over 2 months and 6 shared roommate expenses.
+"""Load demo data into RupiOne: expenses over 2 months and 6 shared expenses.
 
 Run:  python seed_demo.py
-Safe to run many times: the UNIQUE rules in db.py skip duplicates.
+Safe to run many times once Phase 3 per-user UNIQUE constraints are in place.
 """
+
+from datetime import date, timedelta
 
 from db import add_expense, add_shared, init_db
 
-# Change these two months if you want the demo to look current.
-MONTH_1 = "2025-01"
-MONTH_2 = "2025-02"
-
-# (day, amount_month_1, amount_month_2, category, description)
+# (day, amount_prev_month, amount_curr_month, category, description)
 TEMPLATE = [
     (1, 12000, 12000, "Rent", "Monthly room rent"),
     (2, 450, 520, "Food", "Swiggy dinner"),
@@ -39,33 +37,59 @@ TEMPLATE = [
     (25, 800, 1500, "Entertainment", "Concert / outing"),
 ]
 
-# (date, description, amount, paid_by) - four roommates
-SHARED = [
-    ("2025-01-02", "Monthly rent split", 24000, "Hardik"),
-    ("2025-01-10", "Electricity bill", 3200, "Prityesh"),
-    ("2025-01-15", "Groceries for the flat", 2800, "Pratham"),
-    ("2025-01-20", "Wifi and cable", 1500, "Hari"),
-    ("2025-02-05", "Gas cylinder", 1100, "Hardik"),
-    ("2025-02-14", "Dinner outing", 3600, "Prityesh"),
-]
+
+def _demo_months(today=None):
+    """Return (prev_month_last_day, curr_today) for dynamic demo dates."""
+    today = today or date.today()
+    prev_last = today.replace(day=1) - timedelta(days=1)
+    return prev_last, today
 
 
-def seed():
+def seed(user=None):
     """Insert demo expenses and shared rows. Returns (added_expenses, added_shared)."""
     init_db()
+    prev_last, today = _demo_months()
+    prev_prefix = prev_last.strftime("%Y-%m")
+    curr_prefix = today.strftime("%Y-%m")
+
     added_expenses = 0
-    for day, amt1, amt2, category, description in TEMPLATE:
-        for month, amount in ((MONTH_1, amt1), (MONTH_2, amt2)):
-            if amount <= 0:
-                continue
-            date = f"{month}-{day:02d}"
-            if add_expense(date, amount, category, description, source="manual"):
+    for day, amt_prev, amt_curr, category, description in TEMPLATE:
+        if amt_prev > 0 and day <= prev_last.day:
+            if add_expense(
+                f"{prev_prefix}-{day:02d}",
+                amt_prev,
+                category,
+                description,
+                source="manual",
+                user=user,
+            ):
                 added_expenses += 1
 
+        if amt_curr > 0 and day <= today.day:
+            if add_expense(
+                f"{curr_prefix}-{day:02d}",
+                amt_curr,
+                category,
+                description,
+                source="manual",
+                user=user,
+            ):
+                added_expenses += 1
+
+    shared_rows = [
+        (f"{prev_prefix}-02", "Monthly rent split", 24000, "Hardik"),
+        (f"{prev_prefix}-10", "Electricity bill", 3200, "Prityesh"),
+        (f"{prev_prefix}-15", "Groceries for the flat", 2800, "Pratham"),
+        (f"{prev_prefix}-20", "Wifi and cable", 1500, "Hari"),
+        (f"{curr_prefix}-{min(5, today.day):02d}", "Gas cylinder", 1100, "Hardik"),
+        (f"{curr_prefix}-{min(14, today.day):02d}", "Dinner outing", 3600, "Prityesh"),
+    ]
+
     added_shared = 0
-    for date, description, amount, paid_by in SHARED:
-        if add_shared(date, description, amount, paid_by):
+    for d_str, description, amount, paid_by in shared_rows:
+        if add_shared(d_str, description, amount, paid_by, user=user):
             added_shared += 1
+
     return added_expenses, added_shared
 
 
