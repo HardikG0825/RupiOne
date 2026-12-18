@@ -2,7 +2,11 @@
 
 Run:  streamlit run app.py
 """
+import sys
+from pathlib import Path
 
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT))
 from datetime import date
 
 import pandas as pd
@@ -16,24 +20,19 @@ import splitter
 st.set_page_config(page_title="RupiOne", page_icon="💰", layout="wide")
 
 
+
 @st.cache_resource
 def setup_database():
-    """Connect to the online database if one is set in secrets, then create the tables."""
-    try:
-        url = st.secrets["database"]["url"]
-    except Exception:
-        url = None
-    db.configure(url)
+    """Initialize the local SQLite database."""
     db.init_db()
-    return db.storage_kind()
+    return "SQLite"
 
 
 try:
     storage_kind = setup_database()
 except Exception as exc:
-    st.error("Could not connect to the database. Check the [database] url in "
-             "your app secrets.")
-    st.caption(f"Error type: {type(exc).__name__}")
+    st.error("Database setup failed:")
+    st.exception(exc)
     st.stop()
 
 SAMPLE_CSV = """Date,Description,Debit,Credit
