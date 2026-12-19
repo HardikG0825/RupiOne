@@ -288,6 +288,13 @@ def insights(report, month_df):
     return items
 
 
+def month_progress(year, month):
+    """Return (day, days_in_month): today's day for the current month, else the full month."""
+    days = calendar.monthrange(year, month)[1]
+    today = date.today()
+    return (today.day if (today.year, today.month) == (year, month) else days), days
+
+
 # --------------------------------------------------------------------------
 # Charts (Altair, so they follow the light or dark theme)
 # --------------------------------------------------------------------------
@@ -482,18 +489,26 @@ def dashboard_page():
     c = CTX
     show_flash()
     all_df = db.get_expenses(user=c["user"])
+    day, days = month_progress(c["year"], c["month"])
     report = analytics.month_report(all_df, c["year"], c["month"], c["budget"],
-                                    limits=c["limits"] or None)
-    month_df = all_df[all_df["date"].str.startswith(c["month_key"])]
+                                    as_of_day=day, limits=c["limits"] or None)
+    report = {**report, "day": day, "days_in_month": days, "budget": c["budget"]}
+    month_all = all_df[all_df["date"].str.startswith(c["month_key"])]
+    month_df = month_all[month_all["date"].str[8:10].astype(int) <= day]
     month_label = f"{calendar.month_name[c['month']]} {c['year']}"
 
     page_header(f"Welcome back, {c['name']} 👋", "Here is how your money is doing.")
 
     if month_df.empty:
-        empty_state("🌱", f"Nothing in {month_label} yet",
-                    "Add your first expense or import a bank statement to bring "
-                    "this dashboard to life. Pick another month in the sidebar "
-                    "if your data is elsewhere.")
+        if month_all.empty:
+            empty_state("🌱", f"Nothing in {month_label} yet",
+                        "Add your first expense or import a bank statement to bring "
+                        "this dashboard to life. Pick another month in the sidebar "
+                        "if your data is elsewhere.")
+        else:
+            empty_state("📅", "Nothing spent up to today",
+                        f"All {len(month_all)} expense(s) in {month_label} are dated "
+                        "after today. They will count once their date arrives.")
         col1, col2, _ = st.columns([1, 1, 2])
         col1.page_link(PAGES["transactions"], label="Add an expense", icon="➕")
         col2.page_link(PAGES["import"], label="Import a CSV", icon="📥")
@@ -563,11 +578,12 @@ def dashboard_page():
         st.altair_chart(projection_chart(month_df, report))
         st.caption("🟢 spent so far   🟡 projected   🔴 budget")
 
-    trend = analytics.monthly_trend(all_df)
+    trend = (all_df.assign(month=all_df["date"].str[:7])
+             .groupby("month")["amount"].sum().sort_index().tail(6))
     if len(trend) > 1:
         with st.container(border=True):
             st.markdown("**Month by month**")
-            st.bar_chart(trend.set_index("month")["total"], color=EMERALD, height=220)
+            st.bar_chart(trend, color=EMERALD, height=220)
 
     st.markdown("#### 🕒 Recent activity")
     tx_feed(month_df, limit=6)
