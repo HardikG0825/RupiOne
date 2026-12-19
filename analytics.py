@@ -1,268 +1,208 @@
-"""Analytics and Charts for Smart Expense Tracker.
-
-Owner: Pratham
-
-Expected DataFrame columns:
-id, date, amount, category, description, source
-"""
+"""RupiOne analytics: monthly summary, month-end projection, budget report, charts."""
 
 import calendar
 from datetime import date
 
-import matplotlib
-matplotlib.use("Agg")
-
-import matplotlib.pyplot as plt
 import pandas as pd
+from matplotlib.figure import Figure
+
+CATEGORY_COLORS = {
+    "Food": "#FF7A59", "Groceries": "#34C38F", "Transport": "#4DA3FF",
+    "Bills": "#F7B84B", "Rent": "#8B7CFF", "Shopping": "#FF5CA8",
+    "Entertainment": "#B07CFF", "Health": "#2EC4B6", "Education": "#5B8DEF",
+    "Other": "#9AA0B4",
+}
+_FALLBACK_COLORS = ["#7C5CFF", "#00C2A8", "#FF7A59", "#F7B84B", "#4DA3FF"]
+_TEXT = "#7B8196"        # readable on both light and dark pages
+_ACCENT = "#8B7CFF"
 
 
-# ============================================================
-# DAY 1 - BASIC ANALYTICS
-# ============================================================
+def color_for(category, index=0):
+    """Return the chart colour of a category."""
+    return CATEGORY_COLORS.get(category, _FALLBACK_COLORS[index % len(_FALLBACK_COLORS)])
 
-def days_in_month(year, month):
-    """Return the number of days in a month."""
-    if not 1 <= month <= 12:
-        raise ValueError("Month must be between 1 and 12")
-    return calendar.monthrange(year, month)[1]
+
+# --------------------------------------------------------------------------
+# Helpers
+# --------------------------------------------------------------------------
+def _resolve_day(year, month, as_of_day=None):
+    """Return (day, days_in_month). Uses today for the current month, else the full month."""
+    days_in_month = calendar.monthrange(year, month)[1]
+    if as_of_day:
+        return min(max(int(as_of_day), 1), days_in_month), days_in_month
+    today = date.today()
+    if (today.year, today.month) == (year, month):
+        return today.day, days_in_month
+    return days_in_month, days_in_month
+
+
+def _month_slice(df, year, month, up_to_day=None):
+    """Return only the rows of one month (optionally up to a day of the month)."""
+    if df is None or df.empty:
+        return pd.DataFrame(columns=["id", "date", "amount", "category",
+                                     "description", "source"])
+    rows = df[df["date"].str.startswith(f"{year:04d}-{month:02d}")]
+    if up_to_day:
+        rows = rows[rows["date"].str[8:10].astype(int) <= up_to_day]
+    return rows
+
+
+def _new_figure(width, height):
+    """Create a transparent figure so charts blend into light and dark themes."""
+    fig = Figure(figsize=(width, height))
+    fig.patch.set_alpha(0)
+    ax = fig.subplots()
+    ax.set_facecolor("none")
+    return fig, ax
+
+
+def _clean_axes(ax):
+    """Remove clutter: no frame, soft ticks."""
+    for side in ("top", "right", "left", "bottom"):
+        ax.spines[side].set_visible(False)
+    ax.tick_params(colors=_TEXT, length=0)
+
+
+# --------------------------------------------------------------------------
+# Numbers
+# --------------------------------------------------------------------------
+def monthly_summary(df):
+    """Return a DataFrame with columns category and total, highest total first."""
+    if df is None or df.empty:
+        return pd.DataFrame(columns=["category", "total"])
+    summary = (df.groupby("category", as_index=False)["amount"].sum()
+                 .rename(columns={"amount": "total"}))
+    return summary.sort_values("total", ascending=False).reset_index(drop=True)
+
+
+def monthly_trend(df, months=6):
+    """Return a DataFrame with columns month (YYYY-MM) and total for the latest months."""
+    if df is None or df.empty:
+        return pd.DataFrame(columns=["month", "total"])
+    trend = (df.assign(month=df["date"].str[:7]).groupby("month", as_index=False)
+               ["amount"].sum().rename(columns={"amount": "total"}))
+    return trend.sort_values("month").tail(months).reset_index(drop=True)
 
 
 def project_month_end(spent, day, days_in_month):
-    """Predict total spending at the end of the month."""
-    if spent < 0:
-        raise ValueError("Spent amount cannot be negative")
+    """Project total month spending from the spend so far (straight-line pace)."""
     if day <= 0:
-        raise ValueError("Day must be greater than 0")
-    if days_in_month <= 0 or day > days_in_month:
-        raise ValueError("Invalid number of days")
-    return round((spent / day) * days_in_month, 2)
-
-
-def budget_status(projected, budget):
-    """Check whether projected spending exceeds the budget."""
-    if budget < 0:
-        raise ValueError("Budget cannot be negative")
-    overspend = projected - budget
-    return {
-        "projected": round(projected, 2),
-        "overspend": round(max(overspend, 0), 2),
-        "status": "OVERSPEND" if overspend > 0 else "OK",
-    }
-
-
-def monthly_summary(df):
-    """Calculate total spending for each category, sorted highest first."""
-    if df is None or df.empty:
-        return pd.DataFrame(columns=["category", "total"])
-    if "category" not in df.columns or "amount" not in df.columns:
-        raise ValueError("DataFrame must contain 'category' and 'amount' columns")
-
-    summary = (
-        df.groupby("category")["amount"]
-        .sum()
-        .reset_index(name="total")
-        .sort_values("total", ascending=False)
-        .reset_index(drop=True)
-    )
-    return summary
-
-
-def monthly_trend(df):
-    """Calculate total spending per month (YYYY-MM), sorted chronologically."""
-    if df is None or df.empty:
-        return pd.DataFrame(columns=["month", "total"])
-    if "date" not in df.columns or "amount" not in df.columns:
-        raise ValueError("DataFrame must contain 'date' and 'amount' columns")
-
-    dates = pd.to_datetime(df["date"], errors="coerce")
-    valid = df.loc[dates.notna()].copy()
-    if valid.empty:
-        return pd.DataFrame(columns=["month", "total"])
-
-    valid["month"] = dates.loc[dates.notna()].dt.strftime("%Y-%m")
-    trend = (
-        valid.groupby("month")["amount"]
-        .sum()
-        .reset_index(name="total")
-        .sort_values("month")
-        .reset_index(drop=True)
-    )
-    return trend
-
-
-# ============================================================
-# DAY 2 - MONTHLY REPORTS
-# ============================================================
-
-def _filter_month(df, year, month):
-    """Filter expenses belonging to a particular month."""
-    if df is None or df.empty:
-        return pd.DataFrame(columns=["date", "amount", "category"])
-
-    dates = pd.to_datetime(df["date"], errors="coerce")
-    mask = (dates.dt.year == year) & (dates.dt.month == month)
-    return df.loc[mask].copy()
+        return float(spent)
+    day = min(day, days_in_month)
+    return round(spent / day * days_in_month, 2)
 
 
 def month_report(df, year, month, budget, as_of_day=None, limits=None):
-    """Generate a monthly spending report."""
-    if budget < 0:
-        raise ValueError("Budget cannot be negative")
+    """Build a budget report for one month.
 
-    dim = days_in_month(year, month)
-    today = date.today()
+    Returns a dict: spent, projected, overspend, status, summary,
+    category_alerts, plus day, days_in_month and budget.
+    limits is an optional dict {category: limit}.
+    """
+    day, days_in_month = _resolve_day(year, month, as_of_day)
+    rows = _month_slice(df, year, month, day)
+    spent = round(float(rows["amount"].sum()), 2) if not rows.empty else 0.0
+    projected = project_month_end(spent, day, days_in_month)
+    overspend = round(max(0.0, projected - budget), 2) if budget > 0 else 0.0
 
-    if as_of_day is not None:
-        day = as_of_day
-    elif (today.year, today.month) == (year, month):
-        day = today.day
+    if budget <= 0:
+        status = "No budget set"
+    elif spent > budget:
+        status = "Over budget"
+    elif projected > budget:
+        status = "At risk"
     else:
-        day = dim
+        status = "On track"
 
-    if not 1 <= day <= dim:
-        raise ValueError("Invalid day for the selected month")
-
-    m = _filter_month(df, year, month)
-    if not m.empty:
-        dates = pd.to_datetime(m["date"], errors="coerce")
-        m = m.loc[dates.dt.day <= day].copy()
-
-    spent = float(m["amount"].sum()) if not m.empty else 0.0
-    projected = project_month_end(spent, day, dim) if spent else 0.0
-
-    report = budget_status(projected, budget)
-    report["spent"] = round(spent, 2)
-    report["remaining"] = round(budget - spent, 2)
-    report["day"] = day
-    report["days_in_month"] = dim
-    report["summary"] = monthly_summary(m)
-    report["category_alerts"] = []
-
+    summary = monthly_summary(rows)
+    alerts = []
     for category, limit in (limits or {}).items():
-        if limit <= 0:
-            continue
-        cat_total = (
-            float(m.loc[m["category"] == category, "amount"].sum())
-            if not m.empty
-            else 0.0
-        )
-        if cat_total > limit:
-            report["category_alerts"].append(
-                f"{category}: Rs {cat_total:.0f} spent, limit Rs {limit:.0f}"
-            )
+        total = summary.loc[summary["category"] == category, "total"].sum()
+        if limit > 0 and total > limit:
+            alerts.append(f"{category}: spent ₹{total:,.0f}, limit is ₹{limit:,.0f}")
 
-    return report
+    return {
+        "spent": spent,
+        "projected": projected,
+        "overspend": overspend,
+        "status": status,
+        "summary": summary,
+        "category_alerts": alerts,
+        "day": day,
+        "days_in_month": days_in_month,
+        "budget": budget,
+    }
 
 
-# ============================================================
-# DAY 3 - CHARTS
-# ============================================================
-
+# --------------------------------------------------------------------------
+# Charts (matplotlib Figure objects, or None when there is no data)
+# --------------------------------------------------------------------------
 def pie_chart(summary):
-    """Create a pie chart of category spending."""
+    """Donut chart of spending by category, with the total in the middle."""
     if summary is None or summary.empty:
         return None
-
-    fig, ax = plt.subplots(figsize=(6.5, 4.5))
-    wedges, _texts, _autotexts = ax.pie(
-        summary["total"],
-        autopct=lambda p: f"{p:.0f}%" if p >= 4 else "",
-        pctdistance=0.78,
-        startangle=90,
-    )
-    ax.legend(
-        wedges,
-        summary["category"],
-        title="Category",
-        loc="center left",
-        bbox_to_anchor=(1, 0.5),
-    )
-    ax.set_title("Spending by Category")
-    fig.subplots_adjust(left=0.02, right=0.70)
+    fig, ax = _new_figure(5.2, 4)
+    colors = [color_for(c, i) for i, c in enumerate(summary["category"])]
+    wedges, _ = ax.pie(summary["total"], colors=colors, startangle=90,
+                       counterclock=False,
+                       wedgeprops={"width": 0.38, "edgecolor": "none"})
+    ax.text(0, 0.07, f"₹{summary['total'].sum():,.0f}", ha="center", va="center",
+            fontsize=17, fontweight="bold", color=_TEXT)
+    ax.text(0, -0.17, "total spent", ha="center", va="center", fontsize=9,
+            color=_TEXT)
+    ax.legend(wedges, [f"{c}   ₹{t:,.0f}" for c, t in
+                       zip(summary["category"], summary["total"])],
+              loc="center left", bbox_to_anchor=(1.0, 0.5), frameon=False,
+              labelcolor=_TEXT, fontsize=9)
+    ax.set_aspect("equal")
     return fig
 
 
 def bar_chart(summary):
-    """Create a bar chart of category spending."""
+    """Horizontal bar chart of spending by category."""
     if summary is None or summary.empty:
         return None
-
-    fig, ax = plt.subplots(figsize=(6, 4))
-    ax.bar(summary["category"], summary["total"], color="#2563EB")
-    ax.set_xlabel("Category")
-    ax.set_ylabel("Total Spent (Rs)")
-    ax.set_title("Spending by Category")
-    plt.setp(ax.get_xticklabels(), rotation=30, ha="right")
-    fig.tight_layout()
+    fig, ax = _new_figure(5.2, 4)
+    ordered = summary.sort_values("total")
+    colors = [color_for(c, i) for i, c in enumerate(ordered["category"])]
+    bars = ax.barh(ordered["category"], ordered["total"], color=colors, height=0.62)
+    top = float(ordered["total"].max())
+    for bar, value in zip(bars, ordered["total"]):
+        ax.text(bar.get_width() + top * 0.02, bar.get_y() + bar.get_height() / 2,
+                f"₹{value:,.0f}", va="center", fontsize=9, color=_TEXT)
+    ax.set_xlim(0, top * 1.28)
+    ax.xaxis.set_visible(False)
+    _clean_axes(ax)
     return fig
 
 
-def trend_chart(df):
-    """Create a bar chart showing total spending per month."""
-    trend = monthly_trend(df)
-    if trend.empty:
+def projection_chart(df, year, month, budget, as_of_day=None):
+    """Area chart: cumulative spending, projected month end, and the budget line."""
+    day, days_in_month = _resolve_day(year, month, as_of_day)
+    rows = _month_slice(df, year, month, day)
+    if rows.empty:
         return None
 
-    fig, ax = plt.subplots(figsize=(7, 3.6))
-    ax.bar(trend["month"], trend["total"], color="#10B981", width=0.45)
-    ax.set_xlabel("Month")
-    ax.set_ylabel("Total Spent (Rs)")
-    ax.set_title("Monthly Spending Trend")
-    plt.setp(ax.get_xticklabels(), rotation=20, ha="right")
+    daily = rows.assign(day=rows["date"].str[8:10].astype(int)).groupby("day")["amount"].sum()
+    cumulative = daily.reindex(range(1, day + 1), fill_value=0).cumsum()
+    spent = float(cumulative.iloc[-1])
+    projected = project_month_end(spent, day, days_in_month)
+
+    fig, ax = _new_figure(9, 3.6)
+    ax.fill_between(cumulative.index, cumulative.values, color=_ACCENT, alpha=0.18)
+    ax.plot(cumulative.index, cumulative.values, color=_ACCENT, linewidth=2.4,
+            marker="o", markersize=4, label="Spent so far")
+    if day < days_in_month:
+        ax.plot([day, days_in_month], [spent, projected], linestyle="--",
+                color="#00C2A8", linewidth=2, label=f"Projected ₹{projected:,.0f}")
+    if budget > 0:
+        ax.axhline(budget, color="#FF5C7A", linestyle=":", linewidth=2,
+                   label=f"Budget ₹{budget:,.0f}")
+    ax.set_xlim(1, days_in_month)
+    ax.set_ylim(bottom=0)
+    ax.set_xlabel("Day of month", color=_TEXT, fontsize=9)
+    ax.grid(axis="y", color=_TEXT, alpha=0.18)
+    _clean_axes(ax)
+    ax.legend(frameon=False, labelcolor=_TEXT, fontsize=9, loc="upper left")
     fig.tight_layout()
     return fig
-
-
-def projection_chart(df, year, month, budget):
-    """Create cumulative spending versus budget chart."""
-    m = _filter_month(df, year, month)
-    if m.empty:
-        return None
-
-    m["day"] = pd.to_datetime(m["date"], errors="coerce").dt.day
-    m = m.dropna(subset=["day"])
-    if m.empty:
-        return None
-
-    daily = m.groupby("day")["amount"].sum()
-    dim = days_in_month(year, month)
-    today = date.today()
-    last_day = today.day if (today.year, today.month) == (year, month) else dim
-
-    days = list(range(1, last_day + 1))
-    cumulative = daily.reindex(days, fill_value=0).cumsum()
-
-    fig, ax = plt.subplots(figsize=(6.5, 4))
-    ax.plot(
-        days,
-        cumulative.values,
-        marker="o",
-        markersize=3,
-        color="#2563EB",
-        label="Cumulative Spending",
-    )
-    ax.axhline(budget, linestyle="--", color="red", label="Budget")
-    ax.set_xlim(1, dim)
-    ax.set_xlabel("Day of Month")
-    ax.set_ylabel("Amount (Rs)")
-    ax.set_title("Spending vs Budget")
-    ax.legend()
-    fig.tight_layout()
-    return fig
-
-
-if __name__ == "__main__":
-    sample = pd.DataFrame({
-        "id": [1, 2, 3, 4, 5],
-        "date": [
-            "2026-12-01", "2026-12-03", "2026-12-05", "2026-12-07", "2026-12-10"
-        ],
-        "amount": [500, 1000, 300, 700, 500],
-        "category": ["Food", "Shopping", "Food", "Transport", "Food"],
-        "description": ["Lunch", "Clothes", "Snacks", "Bus", "Dinner"],
-        "source": ["manual", "import", "manual", "import", "manual"],
-    })
-    print("Projection example:", project_month_end(3000, 10, 30))
-    print("Budget status:", budget_status(9000, 8000))
-    rep = month_report(sample, 2026, 12, budget=5000, as_of_day=15, limits={"Food": 1000})
-    print("Report:", {k: v for k, v in rep.items() if k != "summary"})
