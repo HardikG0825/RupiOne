@@ -35,4 +35,4 @@ cd RupiOne
 python -m venv .venv
 .venv\Scripts\activate       # Windows   (Mac/Linux: source .venv/bin/activate)
 pip install -r requirements.txt
-streamlit run apps/app.py
+python -m streamlit run apps/app.py

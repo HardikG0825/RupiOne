@@ -10,11 +10,15 @@ importer.py (CSV import), analytics.py (budget numbers) and splitter.py
 import calendar
 import html
 import re
+import sys
 from datetime import date
+from pathlib import Path
 
 import altair as alt
 import pandas as pd
 import streamlit as st
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 import analytics
 import db
