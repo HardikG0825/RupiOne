@@ -50,7 +50,7 @@ STATUS_STYLE = {
 
 CSS = """
 <style>
-.block-container, [data-testid="stMainBlockContainer"] {padding-top: 1.4rem; max-width: 1180px;}
+.block-container, [data-testid="stMainBlockContainer"] {padding-top: 4rem; max-width: 1180px;}
 footer, [data-testid="stAppDeployButton"] {visibility: hidden;}
 .stApp {background-image: radial-gradient(900px 320px at 8% -8%, rgba(16,185,129,.12), transparent 70%), radial-gradient(800px 300px at 100% 0%, rgba(56,189,248,.12), transparent 70%); background-attachment: fixed;}
 .stButton > button, .stFormSubmitButton > button, .stDownloadButton > button {border-radius: 14px; font-weight: 600;}
@@ -64,7 +64,7 @@ div[data-baseweb="tab-highlight"] {background-color: #10B981;}
 .brand {font-size: 1.6rem; font-weight: 800; letter-spacing: -.02em; background: linear-gradient(90deg, #10B981, #38BDF8); -webkit-background-clip: text; background-clip: text; color: transparent; margin-bottom: 6px;}
 .ph {margin: 4px 0 18px;}
 .ph-title {font-size: 1.9rem; font-weight: 800; letter-spacing: -.02em; line-height: 1.2;}
-.ph-sub {opacity: .7; margin-top: 2px;}
+.ph-sub {opacity: .7; margin-top: 8px;}
 
 .wallet {position: relative; overflow: hidden; border-radius: 28px; padding: 28px 32px; color: #fff; background: linear-gradient(135deg, #0B1B3A 0%, #0F3D4C 58%, #10B981 135%); box-shadow: 0 18px 40px rgba(11,27,58,.28); display: flex; justify-content: space-between; align-items: center; gap: 24px; flex-wrap: wrap; margin-bottom: 16px;}
 .wallet::before {content: ""; position: absolute; right: -70px; top: -80px; width: 240px; height: 240px; border-radius: 50%; background: rgba(255,255,255,.07);}
