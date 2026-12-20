@@ -792,7 +792,8 @@ def split_page():
                         "Add the first one on the left and balances will appear here.")
             return
         try:
-            balances = splitter.compute_balances(shared_df.to_dict("records"), people)
+            entries = shared_df[["paid_by", "amount"]].itertuples(index=False, name=None)
+            balances = splitter.compute_balances(entries, people)
         except ValueError as exc:
             st.error(str(exc))
             return

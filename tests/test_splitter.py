@@ -3,6 +3,8 @@ import sys
 import tempfile
 import unittest
 
+import pandas as pd
+
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import db
@@ -16,6 +18,35 @@ from splitter import (
 
 
 class TestSplitter(unittest.TestCase):
+    def test_shared_rows_use_only_payer_and_amount(self):
+        shared_df = pd.DataFrame([
+            {"id": 1, "date": "2025-01-10", "description": "Lunch",
+             "amount": 600, "paid_by": "hari"},
+            {"id": 2, "date": "2025-01-11", "description": "Snacks",
+             "amount": 200, "paid_by": "pityesh"},
+        ])
+        entries = shared_df[["paid_by", "amount"]].itertuples(
+            index=False, name=None
+        )
+
+        self.assertEqual(
+            compute_balances(entries, ["hari", "pityesh"]),
+            {"hari": 200.0, "pityesh": -200.0},
+        )
+
+    def test_no_shared_rows_gives_zero_balances(self):
+        shared_df = pd.DataFrame(
+            columns=["id", "date", "description", "amount", "paid_by"]
+        )
+        entries = shared_df[["paid_by", "amount"]].itertuples(
+            index=False, name=None
+        )
+
+        self.assertEqual(
+            compute_balances(entries, ["hari", "pityesh"]),
+            {"hari": 0.0, "pityesh": 0.0},
+        )
+
     def test_balances_sum_to_zero(self):
         entries = [("A", 900), ("B", 300)]
         participants = ["A", "B", "C"]
