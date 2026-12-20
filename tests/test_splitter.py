@@ -109,5 +109,39 @@ class TestCategorizer(unittest.TestCase):
         self.assertEqual(categorize("random shop"), "Other")
 
 
+class TestDay3(unittest.TestCase):
+
+    def test_one_person_pays_everything(self):
+        balances = compute_balances(
+            [("A", 900)],
+            ["A", "B", "C"]
+        )
+        self.assertEqual(sum(balances.values()), 0)
+        self.assertEqual(balances["A"], 600)
+
+    def test_equal_payments(self):
+        balances = compute_balances(
+            [("A", 300), ("B", 300), ("C", 300)],
+            ["A", "B", "C"]
+        )
+        self.assertEqual(balances, {
+            "A": 0, "B": 0, "C": 0
+        })
+
+    def test_unknown_payer(self):
+        with self.assertRaises(ValueError):
+            compute_balances(
+                [("D", 100)],
+                ["A", "B", "C"]
+            )
+
+    def test_duplicate_participants(self):
+        with self.assertRaises(ValueError):
+            compute_balances(
+                [("A", 100)],
+                ["A", "A", "B"]
+            )
+
+
 if __name__ == "__main__":
     unittest.main()
